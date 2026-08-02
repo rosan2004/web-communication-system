@@ -1,0 +1,753 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Admin Panel</title>
+  <link rel="stylesheet" href="admin.css">
+</head>
+
+<body>
+
+<div class="wrap">
+
+  <!-- LEFT PANEL -->
+  <div class="left">
+
+    <div class="card">
+      <div class="title">👨‍💻 Admin Panel</div>
+      <div class="small">
+        ✅ Search visitor by name / id / IP<br/>
+        ✅ Load history from MongoDB<br/>
+        ✅ Reply directly from here<br/>
+        🔗 <a class="link" href="admin-call.html" target="_blank">📞 Open Call Panel</a>
+      </div>
+
+      <input id="search" class="search" placeholder="Search by name / visitorId / IP..." />
+      <div class="hint">Tip: Select visitor → click “Load History”</div>
+    </div>
+
+    <div id="visitorList"></div>
+
+    <!-- ✅ Global uploads shortcut -->
+    <div class="card" style="margin-top:12px;">
+      <div class="title">📁 Uploads Manager</div>
+      <div class="small">
+        Manage all files inside:<br/>
+        <b>/chat-backend/uploads</b>
+      </div>
+
+      <button class="ghost" id="globalFilesBtn" style="width:100%; margin-top:10px;">
+        📁 View All Uploaded Files
+      </button>
+    </div>
+
+  </div>
+
+  <!-- RIGHT PANEL -->
+  <div class="right">
+
+    <div class="topbar">
+      <div class="topbar-left">
+        <div class="selected" id="selectedTitle">No visitor selected</div>
+        <div class="meta" id="selectedMeta">Select a visitor to view history</div>
+      </div>
+
+      <div class="btns">
+        <button class="ghost" id="loadHistoryBtn">📜 Load History</button>
+        <button class="ghost" id="adminFilesBtn">📤 Admin Files</button>
+        <button class="ghost" id="visitorFilesBtn">📥 Visitor Files</button>
+        <button class="ghost" id="callHistoryBtn">📞 Call History</button>
+        <button class="ghost" id="deleteCallHistoryBtn">🗑 Delete Calls</button>
+        <button class="ghost" id="clearBtn">🧹 Clear View</button>
+      </div>
+    </div>
+
+    <!-- ✅ CHAT BOX -->
+    <div id="chat"></div>
+
+    <!-- ✅ Global Uploads -->
+    <div id="globalFilesBox" class="callBox" style="display:none;">
+      <div style="font-weight:bold; margin:10px 0;">📁 All Uploaded Files (uploads folder)</div>
+      <div id="globalFilesList"></div>
+    </div>
+
+    <!-- ✅ Admin Files per visitor -->
+    <div id="adminFilesBox" class="callBox" style="display:none;">
+      <div style="font-weight:bold; margin:10px 0;">📤 Admin Files (Selected Visitor)</div>
+      <div id="adminFilesList"></div>
+    </div>
+
+    <!-- ✅ Visitor Files per visitor -->
+    <div id="visitorFilesBox" class="callBox" style="display:none;">
+      <div style="font-weight:bold; margin:10px 0;">📥 Visitor Files (Selected Visitor)</div>
+      <div id="visitorFilesList"></div>
+    </div>
+
+    <!-- ✅ Call History -->
+    <div id="callHistoryBox" class="callBox" style="display:none;">
+      <div style="font-weight:bold; margin:10px 0;">📞 Call History</div>
+      <div id="callHistoryList"></div>
+    </div>
+
+    <!-- ✅ Composer -->
+    <div>
+      <div class="composer">
+        <input id="msgInput" placeholder="Type reply..." />
+        <input type="file" id="adminFileInput" style="display:none;" />
+        <button id="uploadBtn" class="smallBtn">📎</button>
+        <button id="sendBtn">Send</button>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+
+<script>
+  const socket = io("");
+
+  /* DOM */
+  const visitorList = document.getElementById("visitorList");
+  const chat = document.getElementById("chat");
+
+  const selectedTitle = document.getElementById("selectedTitle");
+  const selectedMeta = document.getElementById("selectedMeta");
+
+  const searchInput = document.getElementById("search");
+
+  const loadHistoryBtn = document.getElementById("loadHistoryBtn");
+  const clearBtn = document.getElementById("clearBtn");
+
+  const msgInput = document.getElementById("msgInput");
+  const sendBtn = document.getElementById("sendBtn");
+
+  const uploadBtn = document.getElementById("uploadBtn");
+  const adminFileInput = document.getElementById("adminFileInput");
+
+  /* Call history */
+  const callHistoryBtn = document.getElementById("callHistoryBtn");
+  const callHistoryBox = document.getElementById("callHistoryBox");
+  const callHistoryList = document.getElementById("callHistoryList");
+  const deleteCallHistoryBtn = document.getElementById("deleteCallHistoryBtn");
+
+  /* Global uploads */
+  const globalFilesBtn = document.getElementById("globalFilesBtn");
+  const globalFilesBox = document.getElementById("globalFilesBox");
+  const globalFilesList = document.getElementById("globalFilesList");
+
+  /* Per visitor files */
+  const adminFilesBtn = document.getElementById("adminFilesBtn");
+  const visitorFilesBtn = document.getElementById("visitorFilesBtn");
+
+  const adminFilesBox = document.getElementById("adminFilesBox");
+  const visitorFilesBox = document.getElementById("visitorFilesBox");
+
+  const adminFilesList = document.getElementById("adminFilesList");
+  const visitorFilesList = document.getElementById("visitorFilesList");
+
+  const visitors = new Map();
+  let selectedVisitorId = null;
+
+  /* Utils */
+  function timeAgo(ts) {
+    const s = Math.floor((Date.now() - ts) / 1000);
+    if (s < 60) return `${s}s ago`;
+    if (s < 3600) return `${Math.floor(s / 60)}m ago`;
+    return `${Math.floor(s / 3600)}h ago`;
+  }
+
+  function formatBytes(bytes) {
+    if (!bytes && bytes !== 0) return "Unknown";
+    const sizes = ["B", "KB", "MB", "GB"];
+    let i = 0;
+    let value = bytes;
+    while (value >= 1024 && i < sizes.length - 1) {
+      value /= 1024;
+      i++;
+    }
+    return `${value.toFixed(1)} ${sizes[i]}`;
+  }
+
+  function isFileMessage(text) {
+    return text.includes("📎 File:") && text.includes("/uploads/");
+  }
+
+  function extractFileFromText(text) {
+    const lines = String(text || "").split("\n").map(x => x.trim()).filter(Boolean);
+    let fileName = "file";
+    let fileUrl = "";
+
+    for (const line of lines) {
+      if (line.startsWith("📎 File:")) fileName = line.replace("📎 File:", "").trim();
+      if (line.includes("/uploads/")) fileUrl = line;
+    }
+
+    return { fileName, fileUrl };
+  }
+
+  function addMessageBubble(sender, text, time) {
+    const div = document.createElement("div");
+    div.className = "msg " + (sender === "admin" ? "admin" : "visitor");
+
+    const t = time ? new Date(time).toLocaleString() : new Date().toLocaleString();
+
+    if (isFileMessage(text)) {
+      const { fileName, fileUrl } = extractFileFromText(text);
+
+      div.innerHTML = `
+        <div style="
+          display:flex;
+          justify-content:space-between;
+          align-items:center;
+          gap:10px;
+          padding:10px;
+          border-radius:14px;
+          background: rgba(0,0,0,0.20);
+          border: 1px solid rgba(255,255,255,0.12);
+        ">
+          <div style="display:flex; flex-direction:column; gap:4px;">
+            <div style="font-weight:bold;">📎 ${fileName}</div>
+            <div style="font-size:11px; opacity:0.75;">${fileUrl}</div>
+          </div>
+
+          <a href="${fileUrl}" target="_blank"
+            style="
+              text-decoration:none;
+              padding:8px 12px;
+              border-radius:999px;
+              background:#25d366;
+              color:#0b141a;
+              font-weight:bold;
+              font-size:13px;
+              white-space:nowrap;
+            ">Download</a>
+        </div>
+        <span class="time">${t}</span>
+      `;
+    } else {
+      div.innerHTML = `
+        <div style="white-space:pre-wrap;">${text}</div>
+        <span class="time">${t}</span>
+      `;
+    }
+
+    chat.appendChild(div);
+    chat.scrollTop = chat.scrollHeight;
+  }
+
+  /* Visitors list */
+  function renderVisitors() {
+    const query = searchInput.value.trim().toLowerCase();
+    visitorList.innerHTML = "";
+
+    const list = [...visitors.values()].sort((a, b) => (b.lastSeen || 0) - (a.lastSeen || 0));
+
+    list.forEach(v => {
+      const name = (v.name || "Unknown").toLowerCase();
+      const id = (v.visitorId || "").toLowerCase();
+      const ip = (v.ip || "").toLowerCase();
+
+      if (query) {
+        const ok = name.includes(query) || id.includes(query) || ip.includes(query);
+        if (!ok) return;
+      }
+
+      const card = document.createElement("div");
+      card.className = "visitor" + (selectedVisitorId === v.visitorId ? " active" : "");
+
+      const online = v.online ? "🟢 Online" : `⚫ Last seen ${timeAgo(v.lastSeen || Date.now())}`;
+      const pillClass = v.online ? "pill online" : "pill offline";
+
+      card.innerHTML = `
+        <div style="font-weight:bold; font-size:15px;">👤 ${v.name || "Unknown"}</div>
+        <div class="${pillClass}">${online}</div>
+        <div class="small" style="margin-top:8px;">
+          🆔 <b>${v.visitorId}</b><br/>
+          🌐 IP: ${v.ip || "Unknown"}<br/>
+          🌍 ${v.city || "Unknown"}, ${v.country || "Unknown"}
+        </div>
+      `;
+
+      card.onclick = () => {
+        selectedVisitorId = v.visitorId;
+
+        selectedTitle.textContent = `👤 ${v.name || "Unknown"}  |  🆔 ${v.visitorId}`;
+        selectedMeta.textContent = `🌐 IP: ${v.ip || "Unknown"} | 🌍 ${v.city || "Unknown"}, ${v.country || "Unknown"}`;
+
+        chat.innerHTML = "";
+        hideAllPanels();
+        renderVisitors();
+      };
+
+      visitorList.appendChild(card);
+    });
+  }
+
+  function hideAllPanels(){
+    callHistoryBox.style.display = "none";
+    callHistoryList.innerHTML = "";
+
+    globalFilesBox.style.display = "none";
+    globalFilesList.innerHTML = "";
+
+    adminFilesBox.style.display = "none";
+    adminFilesList.innerHTML = "";
+
+    visitorFilesBox.style.display = "none";
+    visitorFilesList.innerHTML = "";
+  }
+
+  /* ✅ Load History */
+  async function loadHistory() {
+    if (!selectedVisitorId) {
+      alert("Select a visitor first!");
+      return;
+    }
+
+    try {
+      const res = await fetch(`/history/${selectedVisitorId}`);
+      const list = await res.json();
+
+      chat.innerHTML = "";
+      hideAllPanels();
+
+      if (!list || list.length === 0) {
+        addMessageBubble("admin", "No history found for this visitor.", Date.now());
+        return;
+      }
+
+      list.forEach(m => {
+        const sender = m.from === "admin" ? "admin" : "visitor";
+
+        let text = m.text;
+
+        if (sender === "admin") {
+          if (m.seenAt) text += "\n👁️✅ Seen";
+          else if (m.deliveredAt) text += "\n✅ Delivered";
+          else text += "\n⏳ Sent";
+        }
+
+        addMessageBubble(sender, text, m.createdAt);
+      });
+
+    } catch (e) {
+      alert("History load failed!");
+    }
+  }
+
+  /* ✅ Send Reply */
+  function sendReply() {
+    if (!selectedVisitorId) {
+      alert("Select a visitor first!");
+      return;
+    }
+
+    const msg = msgInput.value.trim();
+    if (!msg) return;
+
+    socket.emit("admin-send", { visitorId: selectedVisitorId, msg });
+
+    addMessageBubble("admin", msg + "\n⏳ Sent", Date.now());
+    msgInput.value = "";
+  }
+
+  /* ✅ Admin Upload File -> Visitor */
+  async function sendAdminFile(file) {
+    if (!selectedVisitorId) {
+      alert("Select a visitor first!");
+      return;
+    }
+
+    const formData = new FormData();
+    formData.append("file", file);
+    formData.append("visitorId", selectedVisitorId);
+
+    try {
+      const res = await fetch("/admin-upload", { method: "POST", body: formData });
+      const data = await res.json();
+
+      if (!data.success) {
+        alert("Upload failed!");
+        return;
+      }
+
+      addMessageBubble("admin", `📎 File: ${file.name}\n${data.fileUrl}`, Date.now());
+    } catch (err) {
+      alert("File upload error!");
+    }
+  }
+
+  /* ✅ Call History */
+  async function loadCallHistory() {
+    if (!selectedVisitorId) {
+      alert("Select a visitor first!");
+      return;
+    }
+
+    try {
+      hideAllPanels();
+      callHistoryBox.style.display = "block";
+
+      const res = await fetch(`/call-history/${selectedVisitorId}`);
+      const data = await res.json();
+
+      callHistoryList.innerHTML = "";
+
+      if (!data || data.length === 0) {
+        callHistoryList.innerHTML = `<div class="callRow">No call history found.</div>`;
+        return;
+      }
+
+      data.forEach(c => {
+        const dur = c.durationSeconds || 0;
+
+        callHistoryList.innerHTML += `
+          <div class="callRow">
+            📞 <b>${c.type}</b> | <b>${c.status}</b><br/>
+            ⏱ Duration: ${dur}s<br/>
+            🕒 ${new Date(c.createdAt).toLocaleString()}
+          </div>
+        `;
+      });
+
+    } catch (err) {
+      alert("Call history load failed!");
+    }
+  }
+
+  async function deleteCallHistory() {
+    if (!selectedVisitorId) {
+      alert("Select a visitor first!");
+      return;
+    }
+
+    const ok = confirm("Delete all call history of this visitor? This cannot be undone.");
+    if (!ok) return;
+
+    try {
+      const res = await fetch(`/call-history/${selectedVisitorId}`, { method: "DELETE" });
+      const data = await res.json();
+
+      if (data.success) {
+        alert("✅ Call history deleted");
+        callHistoryBox.style.display = "none";
+        callHistoryList.innerHTML = "";
+      } else {
+        alert("❌ Delete failed");
+      }
+    } catch {
+      alert("❌ Delete failed");
+    }
+  }
+
+  /* ✅ GLOBAL FILE MANAGER (ALL uploads) */
+  async function loadGlobalUploads() {
+    try {
+      hideAllPanels();
+      globalFilesBox.style.display = "block";
+      globalFilesList.innerHTML = `<div class="callRow">Loading...</div>`;
+
+      const res = await fetch("/admin/uploads");
+      const files = await res.json();
+
+      globalFilesList.innerHTML = "";
+
+      if (!files || files.length === 0) {
+        globalFilesList.innerHTML = `<div class="callRow">No files found in uploads folder.</div>`;
+        return;
+      }
+
+      files.forEach(f => {
+        globalFilesList.innerHTML += `
+          <div class="callRow" style="display:flex; justify-content:space-between; gap:10px; align-items:center;">
+            <div style="display:flex; flex-direction:column; gap:4px;">
+              <b>📎 ${f.name}</b>
+              <span style="font-size:12px; opacity:0.8;">
+                ${formatBytes(f.size)} • ${new Date(f.createdAt).toLocaleString()}
+              </span>
+              <a href="${f.url}" target="_blank" style="font-size:12px;">⬇ Download</a>
+            </div>
+
+            <button style="
+              border:none;
+              padding:8px 12px;
+              border-radius:999px;
+              cursor:pointer;
+              background:#ff4d4d;
+              color:white;
+              font-weight:bold;
+            " onclick="deleteGlobalFile('${encodeURIComponent(f.name)}')">Delete</button>
+          </div>
+        `;
+      });
+
+    } catch (e) {
+      globalFilesList.innerHTML = `<div class="callRow">❌ Failed to load uploads.</div>`;
+    }
+  }
+
+  async function deleteGlobalFile(filenameEncoded) {
+    const filename = decodeURIComponent(filenameEncoded);
+    const ok = confirm("Delete this file permanently from uploads folder?\n\n" + filename);
+    if (!ok) return;
+
+    try {
+      const res = await fetch(`/admin/uploads/${encodeURIComponent(filename)}`, { method: "DELETE" });
+      const data = await res.json();
+
+      if (data.success) {
+        alert("✅ File deleted");
+        loadGlobalUploads();
+      } else {
+        alert("❌ Delete failed");
+      }
+    } catch {
+      alert("❌ Delete failed");
+    }
+  }
+
+  window.deleteGlobalFile = deleteGlobalFile;
+
+  /* ✅ Admin Files (Selected Visitor) */
+  async function loadAdminFiles() {
+    if (!selectedVisitorId) {
+      alert("Select a visitor first!");
+      return;
+    }
+
+    try {
+      hideAllPanels();
+      adminFilesBox.style.display = "block";
+      adminFilesList.innerHTML = `<div class="callRow">Loading...</div>`;
+
+      const res = await fetch(`/files/${selectedVisitorId}`);
+      const list = await res.json();
+
+      adminFilesList.innerHTML = "";
+
+      if (!list || list.length === 0) {
+        adminFilesList.innerHTML = `<div class="callRow">No admin files found for this visitor.</div>`;
+        return;
+      }
+
+      list.forEach(m => {
+        const { fileName, fileUrl } = extractFileFromText(m.text);
+
+        adminFilesList.innerHTML += `
+          <div class="callRow" style="display:flex; justify-content:space-between; gap:10px; align-items:center;">
+            <div style="display:flex; flex-direction:column; gap:4px;">
+              <b>📤 ${fileName}</b>
+              <a href="${fileUrl}" target="_blank" style="font-size:12px;">⬇ Download</a>
+              <span style="font-size:11px; opacity:0.7;">${new Date(m.createdAt).toLocaleString()}</span>
+            </div>
+
+            <button style="
+              border:none;
+              padding:8px 12px;
+              border-radius:999px;
+              cursor:pointer;
+              background:#ff4d4d;
+              color:white;
+              font-weight:bold;
+            " onclick="deleteAdminFileMsg('${m._id}')">Delete</button>
+          </div>
+        `;
+      });
+
+    } catch {
+      adminFilesList.innerHTML = `<div class="callRow">❌ Admin files load failed!</div>`;
+    }
+  }
+
+  async function deleteAdminFileMsg(messageId) {
+    const ok = confirm("Delete this admin file permanently?");
+    if (!ok) return;
+
+    try {
+      const res = await fetch(`/files/${messageId}`, { method: "DELETE" });
+      const data = await res.json();
+
+      if (data.success) {
+        alert("✅ Deleted");
+        loadAdminFiles();
+        loadHistory();
+      } else {
+        alert("❌ Delete failed");
+      }
+    } catch {
+      alert("❌ Delete failed");
+    }
+  }
+
+  window.deleteAdminFileMsg = deleteAdminFileMsg;
+
+  /* ✅ Visitor Files (Selected Visitor) */
+  async function loadVisitorFiles() {
+    if (!selectedVisitorId) {
+      alert("Select a visitor first!");
+      return;
+    }
+
+    try {
+      hideAllPanels();
+      visitorFilesBox.style.display = "block";
+      visitorFilesList.innerHTML = `<div class="callRow">Loading...</div>`;
+
+      const res = await fetch(`/visitor-files/${selectedVisitorId}`);
+      const list = await res.json();
+
+      visitorFilesList.innerHTML = "";
+
+      if (!list || list.length === 0) {
+        visitorFilesList.innerHTML = `<div class="callRow">No visitor files found.</div>`;
+        return;
+      }
+
+      list.forEach(m => {
+        const { fileName, fileUrl } = extractFileFromText(m.text);
+
+        visitorFilesList.innerHTML += `
+          <div class="callRow" style="display:flex; justify-content:space-between; gap:10px; align-items:center;">
+            <div style="display:flex; flex-direction:column; gap:4px;">
+              <b>📥 ${fileName}</b>
+              <a href="${fileUrl}" target="_blank" style="font-size:12px;">⬇ Download</a>
+              <span style="font-size:11px; opacity:0.7;">${new Date(m.createdAt).toLocaleString()}</span>
+            </div>
+
+            <button style="
+              border:none;
+              padding:8px 12px;
+              border-radius:999px;
+              cursor:pointer;
+              background:#ff4d4d;
+              color:white;
+              font-weight:bold;
+            " onclick="deleteVisitorFileMsg('${m._id}')">Delete</button>
+          </div>
+        `;
+      });
+
+    } catch {
+      visitorFilesList.innerHTML = `<div class="callRow">❌ Visitor files load failed!</div>`;
+    }
+  }
+
+  async function deleteVisitorFileMsg(messageId) {
+    const ok = confirm("Delete this visitor file permanently?");
+    if (!ok) return;
+
+    try {
+      const res = await fetch(`/visitor-files/${messageId}`, { method: "DELETE" });
+      const data = await res.json();
+
+      if (data.success) {
+        alert("✅ Deleted");
+        loadVisitorFiles();
+        loadHistory();
+      } else {
+        alert("❌ Delete failed");
+      }
+    } catch {
+      alert("❌ Delete failed");
+    }
+  }
+
+  window.deleteVisitorFileMsg = deleteVisitorFileMsg;
+
+  /* EVENTS */
+  loadHistoryBtn.onclick = loadHistory;
+  sendBtn.onclick = sendReply;
+
+  msgInput.addEventListener("keypress", (e) => {
+    if (e.key === "Enter") sendReply();
+  });
+
+  uploadBtn.onclick = () => {
+    if (!selectedVisitorId) {
+      alert("Select a visitor first!");
+      return;
+    }
+    adminFileInput.click();
+  };
+
+  adminFileInput.onchange = async () => {
+    const file = adminFileInput.files[0];
+    if (!file) return;
+    await sendAdminFile(file);
+    adminFileInput.value = "";
+  };
+
+  callHistoryBtn.onclick = loadCallHistory;
+  deleteCallHistoryBtn.onclick = deleteCallHistory;
+
+  globalFilesBtn.onclick = loadGlobalUploads;
+
+  adminFilesBtn.onclick = loadAdminFiles;
+  visitorFilesBtn.onclick = loadVisitorFiles;
+
+  clearBtn.onclick = () => {
+    chat.innerHTML = "";
+    hideAllPanels();
+  };
+
+  searchInput.addEventListener("input", renderVisitors);
+
+  /* Live visitor updates */
+  socket.on("visitor-online", (v) => {
+    visitors.set(v.visitorId, { ...v, online: true, lastSeen: Date.now() });
+    renderVisitors();
+  });
+
+  socket.on("visitor-offline", (v) => {
+    visitors.set(v.visitorId, { ...v, online: false, lastSeen: Date.now() });
+    renderVisitors();
+  });
+
+  /* Live incoming visitor message */
+  socket.on("visitor-msg", ({ visitorId, name, msg }) => {
+    if (visitors.has(visitorId)) {
+      const old = visitors.get(visitorId);
+      visitors.set(visitorId, { ...old, name: name || old.name, lastSeen: Date.now(), online: true });
+    } else {
+      visitors.set(visitorId, {
+        visitorId,
+        name: name || "Unknown",
+        ip: "Unknown",
+        city: "Unknown",
+        country: "Unknown",
+        lastSeen: Date.now(),
+        online: true
+      });
+    }
+
+    renderVisitors();
+
+    if (selectedVisitorId === visitorId) {
+      addMessageBubble("visitor", msg, Date.now());
+    }
+  });
+
+  /* Live admin reply echo */
+  socket.on("admin-msg", ({ visitorId, msg }) => {
+    if (selectedVisitorId === visitorId) {
+      addMessageBubble("admin", msg, Date.now());
+    }
+  });
+
+  /* Live admin file echo */
+  socket.on("admin-file", ({ visitorId, fileName, fileUrl }) => {
+    if (selectedVisitorId === visitorId) {
+      addMessageBubble("admin", `📎 File: ${fileName}\n${fileUrl}`, Date.now());
+    }
+  });
+
+  /* Update delivery/seen by reloading history */
+  socket.on("message-status", () => {
+    if (selectedVisitorId) loadHistory();
+  });
+</script>
+
+</body>
+</html>

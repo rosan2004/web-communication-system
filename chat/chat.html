@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Website Chat</title>
+
+  <link rel="stylesheet" href="chat.css">
+</head>
+<body>
+
+  <!-- Name Screen -->
+  <div id="nameScreen" class="name-screen">
+    <h2>Welcome 👋</h2>
+    <p>Enter your name to start chatting with Admin</p>
+    <input id="visitorName" placeholder="Your Name" />
+    <button id="startBtn">Start Chat</button>
+  </div>
+
+  <!-- Chat Screen -->
+  <div id="chatScreen" class="chat-screen" style="display:none;">
+
+    <div class="chat-header">
+      <div>
+        <div class="chat-title">Chat Box</div>
+        <div id="chat-status" class="chat-status">🟢 Online</div>
+      </div>
+
+      <div class="chat-actions">
+        <button id="audio-call-btn" title="Audio Call">📞</button>
+        <button id="video-call-btn" title="Video Call">📽️</button>
+        <button id="file-btn" title="Upload file">📎</button>
+        <button id="clearChatBtn" title="Clear chat">🗑</button>
+        <button id="logoutBtn" title="Change name">🚪</button>
+      </div>
+    </div>
+
+    <div id="chat-messages" class="chat-messages"></div>
+
+    <div id="chat-typing" class="typing" style="display:none;">Admin is typing...</div>
+
+    <div class="input-area">
+      <input id="chat-input" placeholder="Type a message..." />
+      <button id="send-btn">Send</button>
+    </div>
+
+    <input type="file" id="file-input" style="display:none;" />
+
+    <!-- ✅ CALL UI -->
+    <div id="call-area" class="call-wrap" style="display:none;">
+      <div class="call-stage">
+        <video id="remoteVideo" autoplay playsinline></video>
+        <video id="localVideo" autoplay muted playsinline class="local-mini"></video>
+        <div id="callStatus" class="call-status">Connecting</div>
+      </div>
+
+      <div class="call-controls">
+        <button id="mute-btn" class="call-btn" title="Mute/Unmute">🎤</button>
+        <button id="cam-btn" class="call-btn" title="Camera On/Off">📷</button>
+        <button id="switch-cam-btn" class="call-btn" title="Switch Camera">🔄</button>
+        <button id="fullscreen-btn" class="call-btn" title="Full Screen">⛶</button>
+        <button id="end-call-btn" class="call-btn end" title="End Call">📴</button>
+      </div>
+    </div>
+
+  </div>
+
+  <script>
+    // backend URL auto
+    window.CHAT_CONFIG = {
+      BACKEND_URL: "",
+      SITE_NAME: "Rosan Website"
+    };
+  </script>
+
+  <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+  <script src="chat.js"></script>
+
+</body>
+</html>

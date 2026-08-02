@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Admin Call Panel</title>
+   <link rel="stylesheet" href="admin.css">
+  
+</head>
+
+<body>
+  <div class="box">
+    <h2>📞  Admin Call Panel</h2>
+
+    <div class="meet-stage">
+      <video id="remoteVideo" autoplay playsinline></video>
+      <video id="localVideo" autoplay muted playsinline class="local-mini"></video>
+      <div id="status" class="call-status">waiting for incoming call</div>
+      <div id="caller" class="caller-line"></div>
+    </div>
+
+    <div class="call-controls">
+      <button id="accept" class="call-btn accept" title="Accept">✅</button>
+      <button id="reject" class="call-btn reject" title="Reject">❌</button>
+
+      <button id="admin-mute" class="call-btn" title="Mute/Unmute">🎤</button>
+      <button id="admin-cam" class="call-btn" title="Camera On/Off">📷</button>
+      <button id="admin-switch" class="call-btn" title="Switch Camera">🔄</button>
+      <button id="admin-fullscreen" class="call-btn" title="Full Screen">⛶</button>
+
+      <button id="end" class="call-btn end" title="End Call">📴</button>
+    </div>
+  </div>
+
+  <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+
+  <script>
+    const socket = io("");
+
+    const statusEl = document.getElementById("status");
+    const callerEl = document.getElementById("caller");
+
+    const acceptBtn = document.getElementById("accept");
+    const rejectBtn = document.getElementById("reject");
+    const endBtn = document.getElementById("end");
+
+    const adminMuteBtn = document.getElementById("admin-mute");
+    const adminCamBtn = document.getElementById("admin-cam");
+    const adminSwitchBtn = document.getElementById("admin-switch");
+    const adminFullBtn = document.getElementById("admin-fullscreen");
+
+    const localVideo = document.getElementById("localVideo");
+    const remoteVideo = document.getElementById("remoteVideo");
+
+    let pc = null;
+    let localStream = null;
+
+    let CURRENT_VISITOR_ID = null;
+    let CURRENT_VISITOR_NAME = null;
+
+    let adminMuted = false;
+    let adminCamOff = false;
+    let adminFacingMode = "user";
+
+    let adminTimer = null;
+    let adminStartTime = null;
+
+    const rtcConfig = {
+      iceServers: [{ urls: "stun:stun.l.google.com:19302" }]
+    };
+
+    function setStatus(t) {
+      statusEl.innerText = t;
+    }
+
+    function startAdminTimer(){
+      adminStartTime = Date.now();
+      if(adminTimer) clearInterval(adminTimer);
+
+      adminTimer = setInterval(()=>{
+        const sec = Math.floor((Date.now() - adminStartTime)/1000);
+        const mm = String(Math.floor(sec/60)).padStart(2,"0");
+        const ss = String(sec%60).padStart(2,"0");
+        setStatus("✅ In call  " + mm + ":" + ss);
+      },1000);
+    }
+
+    function stopAdminTimer(){
+      if(adminTimer) clearInterval(adminTimer);
+      adminTimer = null;
+      adminStartTime = null;
+    }
+
+    async function ensurePC() {
+      if (pc) return;
+
+      localStream = await navigator.mediaDevices.getUserMedia({
+        audio: true,
+        video: { facingMode: adminFacingMode }
+      });
+
+      localVideo.srcObject = localStream;
+
+      pc = new RTCPeerConnection(rtcConfig);
+
+      localStream.getTracks().forEach(track => pc.addTrack(track, localStream));
+
+      pc.ontrack = (event) => {
+        remoteVideo.srcObject = event.streams[0];
+        remoteVideo.muted = false;
+        remoteVideo.play().catch(()=>{});
+      };
+
+      pc.onicecandidate = (event) => {
+        if (event.candidate && CURRENT_VISITOR_ID) {
+          socket.emit("webrtc-ice-candidate", {
+            visitorId: CURRENT_VISITOR_ID,
+            candidate: event.candidate
+          });
+        }
+      };
+
+      adminMuted = false;
+      adminCamOff = false;
+      adminMuteBtn.innerText = "🎤";
+      adminCamBtn.innerText = "📷";
+      adminSwitchBtn.innerText = "🔄";
+    }
+
+    function cleanupLocal() {
+      if (pc) pc.close();
+      pc = null;
+
+      if (localStream) {
+        localStream.getTracks().forEach(t => t.stop());
+        localStream = null;
+      }
+
+      localVideo.srcObject = null;
+      remoteVideo.srcObject = null;
+    }
+
+    function showIncomingButtons(show){
+      acceptBtn.style.display = show ? "inline-block" : "none";
+      rejectBtn.style.display = show ? "inline-block" : "none";
+    }
+
+    function endCall() {
+      if (CURRENT_VISITOR_ID) {
+        socket.emit("end-call", { visitorId: CURRENT_VISITOR_ID });
+      }
+
+      stopAdminTimer();
+      cleanupLocal();
+
+      CURRENT_VISITOR_ID = null;
+      CURRENT_VISITOR_NAME = null;
+
+      callerEl.innerText = "";
+      setStatus("waiting for incoming call");
+      showIncomingButtons(false);
+    }
+
+    // ✅ Incoming call
+    socket.on("incoming-call", ({ visitorId, name }) => {
+      CURRENT_VISITOR_ID = visitorId;
+      CURRENT_VISITOR_NAME = name;
+
+      callerEl.innerText = `Incoming call from: ${name} (Visitor ID: ${visitorId})`;
+      setStatus("incoming call");
+      showIncomingButtons(true);
+    });
+
+    // ✅ Accept
+    acceptBtn.onclick = async () => {
+      if (!CURRENT_VISITOR_ID) return;
+
+      socket.emit("call-accept", { visitorId: CURRENT_VISITOR_ID });
+      setStatus("accepted ✅ connecting");
+      showIncomingButtons(false);
+
+      await ensurePC();
+    };
+
+    // ✅ Reject
+    rejectBtn.onclick = () => {
+      if (!CURRENT_VISITOR_ID) return;
+
+      socket.emit("call-reject", { visitorId: CURRENT_VISITOR_ID });
+      setStatus("rejected ❌");
+      showIncomingButtons(false);
+
+      setTimeout(() => endCall(), 600);
+    };
+
+    // ✅ End
+    endBtn.onclick = endCall;
+
+    // ✅ Offer -> Answer
+    socket.on("webrtc-offer", async ({ visitorId, offer }) => {
+      if (!CURRENT_VISITOR_ID || visitorId !== CURRENT_VISITOR_ID) return;
+
+      setStatus("connecting");
+      await ensurePC();
+
+      await pc.setRemoteDescription(new RTCSessionDescription(offer));
+
+      const answer = await pc.createAnswer();
+      await pc.setLocalDescription(answer);
+
+      socket.emit("webrtc-answer", {
+        visitorId: CURRENT_VISITOR_ID,
+        answer
+      });
+
+      startAdminTimer();
+    });
+
+    // ✅ ICE
+    socket.on("webrtc-ice-candidate", async ({ visitorId, candidate }) => {
+      try {
+        if (!pc) return;
+        if (!CURRENT_VISITOR_ID || visitorId !== CURRENT_VISITOR_ID) return;
+        await pc.addIceCandidate(new RTCIceCandidate(candidate));
+      } catch (e) {}
+    });
+
+    // ✅ Call ended
+    socket.on("call-ended", () => {
+      stopAdminTimer();
+      cleanupLocal();
+      setStatus("call ended");
+      callerEl.innerText = "";
+      showIncomingButtons(false);
+      CURRENT_VISITOR_ID = null;
+      CURRENT_VISITOR_NAME = null;
+    });
+
+    // ✅ Admin mute
+    adminMuteBtn.onclick = () => {
+      if (!localStream) return;
+      const audioTracks = localStream.getAudioTracks();
+      if (!audioTracks.length) return;
+
+      adminMuted = !adminMuted;
+      audioTracks.forEach(t => (t.enabled = !adminMuted));
+      adminMuteBtn.innerText = adminMuted ? "🔇" : "🎤";
+    };
+
+    // ✅ Admin camera on/off
+    adminCamBtn.onclick = () => {
+      if (!localStream) return;
+      const videoTracks = localStream.getVideoTracks();
+      if (!videoTracks.length) return;
+
+      adminCamOff = !adminCamOff;
+      videoTracks.forEach(t => (t.enabled = !adminCamOff));
+      adminCamBtn.innerText = adminCamOff ? "🚫" : "📷";
+    };
+
+    // ✅ Switch camera
+    adminSwitchBtn.onclick = async () => {
+      if (!pc || !localStream) return;
+
+      const videoTracks = localStream.getVideoTracks();
+      if (!videoTracks.length) return;
+
+      try {
+        adminFacingMode = adminFacingMode === "user" ? "environment" : "user";
+
+        const newStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: adminFacingMode },
+          audio: false
+        });
+
+        const newVideoTrack = newStream.getVideoTracks()[0];
+
+        const sender = pc.getSenders().find(s => s.track && s.track.kind === "video");
+        if (sender) {
+          await sender.replaceTrack(newVideoTrack);
+        }
+
+        videoTracks.forEach(t => t.stop());
+
+        localStream.removeTrack(videoTracks[0]);
+        localStream.addTrack(newVideoTrack);
+        localVideo.srcObject = localStream;
+
+      } catch (e) {
+        alert("Switch failed: " + e.message);
+      }
+    };
+
+    // ✅ Fullscreen
+    adminFullBtn.onclick = async () => {
+      try {
+        const stage = document.querySelector(".meet-stage");
+        if (!stage) return;
+
+        if (!document.fullscreenElement) {
+          await stage.requestFullscreen();
+        } else {
+          await document.exitFullscreen();
+        }
+      } catch (e) {
+        alert("Fullscreen not supported.");
+      }
+    };
+  </script>
+</body>
+</html>

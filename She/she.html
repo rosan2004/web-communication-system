@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>My Special Gallery</title>
+  <link rel="stylesheet" href="she.css">
+</head>
+<body>
+  <!-- Password Screen -->
+  <div class="container" id="password-container">
+    <h1>My Special Gallery</h1>
+    <p>This gallery is protected. Please enter the password to view these precious memories. </p>
+      <p>Hint your name+birth year example = rosan2002</p>
+   
+    <div class="password-form">
+      <input type="password" id="password-input" placeholder="Enter password">
+      <button id="submit-btn">Unlock Gallery</button>
+    </div>
+    <p class="error-message" id="error-message">Incorrect password. Please try again.</p>
+  </div>
+
+  <!-- Gallery -->
+  <div class="gallery-container" id="gallery-container">
+    <div class="gallery-header">
+      <h2>For My <span class="heart">❤</span> Beautiful Girlfriend</h2>
+      <p>Every moment with you is a treasure</p>
+      <button class="logout-btn" id="logout-btn">Lock Gallery</button>
+    </div>
+
+    <div class="gallery" id="gallery">
+      <!-- JS will generate items -->
+    </div>
+  </div>
+
+  <!-- Modal -->
+  <div class="modal">
+    <span class="close">&times;</span>
+    <img class="modal-content" id="modal-img">
+    <video class="modal-content" id="modal-video" controls></video>
+    <div class="caption" id="modal-caption"></div>
+  </div>
+
+  <!-- Floating Music Button -->
+  <button id="music-btn" class="music-btn">❤️</button>
+  <audio id="bg-music" loop>
+    <source src="/rosanengineer/Car/images/1mu.mp3" type="audio/mpeg">
+  </audio>
+
+  <footer>
+    <p>Created with <span class="heart">❤</span> just for you</p>
+  </footer>
+
+  <script src="she.js"></script>
+</body>
+</html>
