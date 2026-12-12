@@ -43,12 +43,21 @@ if (!VISITOR_ID) {
   localStorage.setItem("rosan_visitor_id", VISITOR_ID);
 }
 
+/**
+ * Check whether a visitor name meets the chat interface requirements.
+ * @param {string} name
+ * @returns {boolean}
+ */
 function validName(name) {
   const cleaned = name.trim();
   if (cleaned.length < 3) return false;
   return /^[A-Za-z ]+$/.test(cleaned);
 }
 
+/**
+ * Switch from the name entry screen to the active chat screen.
+ * @returns {void}
+ */
 function showChatUI() {
   nameScreen.style.display = "none";
   chatScreen.style.display = "flex";
@@ -57,6 +66,11 @@ function showChatUI() {
 /* ===============================
    Time helper
 =============================== */
+/**
+ * Format a timestamp for display in a message bubble.
+ * @param {number} ts
+ * @returns {string}
+ */
 function formatTime(ts = Date.now()) {
   const d = new Date(ts);
   let h = d.getHours();
@@ -69,10 +83,20 @@ function formatTime(ts = Date.now()) {
 /* ===============================
    File detection helper
 =============================== */
+/**
+ * Determine whether a message represents an uploaded file.
+ * @param {string} text
+ * @returns {boolean}
+ */
 function isFileMessage(text) {
   return text.includes("📎 File:") && text.includes("/uploads/");
 }
 
+/**
+ * Extract a file name and download URL from a file message.
+ * @param {string} text
+ * @returns {{fileName: string, fileUrl: string}}
+ */
 function extractFile(text) {
   const lines = text.split("\n").map(x => x.trim()).filter(Boolean);
 
@@ -91,6 +115,13 @@ function extractFile(text) {
    ✅ WhatsApp style message bubble + time
    side: "me" | "admin"
 =============================== */
+/**
+ * Render a text or file message in the visitor chat.
+ * @param {"me"|"admin"} side
+ * @param {string} text
+ * @param {number} ts
+ * @returns {void}
+ */
 function addMsg(side, text, ts = Date.now()) {
   const bubble = document.createElement("div");
   bubble.className = "bubble " + (side === "me" ? "me" : "admin");
@@ -134,6 +165,10 @@ function addMsg(side, text, ts = Date.now()) {
 /* ===============================
    Send text message
 =============================== */
+/**
+ * Send the current text input as a visitor message.
+ * @returns {void}
+ */
 function sendMessage() {
   if (!VISITOR_NAME) {
     alert("Enter name first!");
@@ -156,6 +191,10 @@ function sendMessage() {
 /* ===============================
    Load history
 =============================== */
+/**
+ * Load and render persisted messages for the current visitor.
+ * @returns {Promise<void>}
+ */
 async function loadHistory() {
   try {
     const res = await fetch(`/history/${VISITOR_ID}`);
@@ -313,20 +352,38 @@ const rtcConfig = {
   iceServers: [{ urls: "stun:stun.l.google.com:19302" }]
 };
 
+/**
+ * Show or hide the WebRTC call interface.
+ * @param {boolean} show
+ * @returns {void}
+ */
 function showCallUI(show) {
   callArea.style.display = show ? "grid" : "none";
 }
 
+/**
+ * Display a call status message.
+ * @param {string} text
+ * @returns {void}
+ */
 function setCallStatus(text) {
   callStatusEl.style.display = "block";
   callStatusEl.innerText = text;
 }
 
+/**
+ * Hide and clear the call status message.
+ * @returns {void}
+ */
 function clearCallStatus() {
   callStatusEl.style.display = "none";
   callStatusEl.innerText = "";
 }
 
+/**
+ * Start and periodically update the active call timer.
+ * @returns {void}
+ */
 function startCallTimer() {
   callStartTime = Date.now();
 
@@ -341,12 +398,21 @@ function startCallTimer() {
   }, 1000);
 }
 
+/**
+ * Stop and reset the active call timer.
+ * @returns {void}
+ */
 function stopCallTimer() {
   if (callTimerInterval) clearInterval(callTimerInterval);
   callTimerInterval = null;
   callStartTime = null;
 }
 
+/**
+ * Request an audio or video call from the visitor.
+ * @param {boolean} isVideo
+ * @returns {void}
+ */
 function requestCall(isVideo) {
   if (!VISITOR_NAME) {
     alert("Enter name first!");
@@ -367,6 +433,11 @@ function requestCall(isVideo) {
 audioCallBtn.onclick = () => requestCall(false);
 videoCallBtn.onclick = () => requestCall(true);
 
+/**
+ * Acquire local media and create the visitor WebRTC peer connection.
+ * @param {boolean} isVideo
+ * @returns {Promise<void>}
+ */
 async function startWebRTC(isVideo) {
   localStream = await navigator.mediaDevices.getUserMedia({
     audio: true,
@@ -411,6 +482,10 @@ async function startWebRTC(isVideo) {
   socket.emit("webrtc-offer", { visitorId: VISITOR_ID, offer });
 }
 
+/**
+ * Close the active WebRTC call and release browser media tracks.
+ * @returns {void}
+ */
 function stopCall() {
   socket.emit("end-call", { visitorId: VISITOR_ID });
 

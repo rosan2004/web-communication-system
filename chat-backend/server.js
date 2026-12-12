@@ -10,6 +10,9 @@ import { fileURLToPath } from "url";
 import fetch from "node-fetch";
 import FormData from "form-data";
 import { Blob } from "buffer";
+import helmet from "helmet";
+import cors from "cors";
+import rateLimit from "express-rate-limit";
 
 import Message from "./models/Message.js";
 import CallLog from "./models/CallLog.js";
@@ -22,13 +25,67 @@ dotenv.config();
 const app = express();
 app.set("trust proxy", true);
 
+app.use(helmet({
+  crossOriginResourcePolicy: { policy: "cross-origin" }
+}));
+
+app.use(express.json({ limit: "100kb" }));
+
+const allowedOrigins = (process.env.ALLOWED_ORIGINS || "")
+  .split(",")
+  .map(origin => origin.trim())
+  .filter(Boolean);
+
+const corsOptions = {
+  origin(origin, callback) {
+    if (!origin || allowedOrigins.length === 0 || allowedOrigins.includes(origin)) {
+      callback(null, true);
+    } else {
+      callback(new Error("Origin not allowed"));
+    }
+  }
+};
+
+app.use(cors(corsOptions));
+
+const apiLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 300,
+  standardHeaders: "draft-7",
+  legacyHeaders: false
+});
+app.use(apiLimiter);
+
 const server = http.createServer(app);
 
 const io = new Server(server, {
-  cors: { origin: "*" }
+  cors: corsOptions
 });
 
-app.use(express.json());
+const ADMIN_TOKEN = process.env.ADMIN_TOKEN;
+
+/**
+ * Require a bearer token for administrator-only HTTP routes.
+ * @param {import("express").Request} req
+ * @param {import("express").Response} res
+ * @param {import("express").NextFunction} next
+ */
+function requireAdmin(req, res, next) {
+  if (!ADMIN_TOKEN) {
+    return res.status(503).json({ error: "Admin access is not configured" });
+  }
+
+  const authorization = req.headers.authorization || "";
+  const token = authorization.startsWith("Bearer ")
+    ? authorization.slice(7)
+    : "";
+
+  if (token !== ADMIN_TOKEN) {
+    return res.status(401).json({ error: "Unauthorized" });
+  }
+
+  next();
+}
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -45,8 +102,15 @@ app.use("/uploads", express.static(uploadsDir));
 /* =========================
    MongoDB Connect
 ========================= */
+/**
+ * Connect to MongoDB using the MONGO_URI environment variable.
+ * @returns {Promise<void>}
+ */
 async function connectMongo() {
   try {
+    if (!process.env.MONGO_URI) {
+      throw new Error("MONGO_URI is not configured");
+    }
     await mongoose.connect(process.env.MONGO_URI);
     console.log("✅ MongoDB connected");
   } catch (err) {
@@ -60,7 +124,14 @@ connectMongo();
 ========================= */
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 50 * 1024 * 1024 } // 50MB
+  limits: { fileSize: 50 * 1024 * 1024 }, // 50MB
+  fileFilter(req, file, callback) {
+    const blockedExtensions = /\.(exe|dll|bat|cmd|com|msi|scr|vbs|ps1)$/i;
+    if (blockedExtensions.test(file.originalname)) {
+      return callback(new Error("This file type is not allowed"));
+    }
+    callback(null, true);
+  }
 });
 
 /* =========================
@@ -72,6 +143,11 @@ const activeCalls = new Map();  // visitorId => call data
 /* =========================
    Geo from IP
 ========================= */
+/**
+ * Resolve approximate city and country values for an IP address.
+ * @param {string} ip
+ * @returns {Promise<{city: string, country: string}>}
+ */
 async function getGeo(ip) {
   try {
     if (!ip || ip.includes("::")) return { city: "Unknown", country: "Unknown" };
@@ -90,7 +166,7 @@ async function getGeo(ip) {
    ✅ GLOBAL ADMIN UPLOADS MANAGER (NEW)
    View + Delete ALL files in /uploads
 ========================= */
-app.get("/admin/uploads", (req, res) => {
+app.get("/admin/uploads", requireAdmin, (req, res) => {
   try {
     const files = fs.readdirSync(uploadsDir).map((name) => {
       const fullPath = path.join(uploadsDir, name);
@@ -112,7 +188,7 @@ app.get("/admin/uploads", (req, res) => {
   }
 });
 
-app.delete("/admin/uploads/:filename", (req, res) => {
+app.delete("/admin/uploads/:filename", requireAdmin, (req, res) => {
   try {
     const filename = req.params.filename;
     const filePath = path.join(uploadsDir, filename);
@@ -181,7 +257,7 @@ app.delete("/call-history/:visitorId", async (req, res) => {
 /* =========================
    ✅ API: Admin Sent Files (per visitor)
 ========================= */
-app.get("/files/:visitorId", async (req, res) => {
+app.get("/files/:visitorId", requireAdmin, async (req, res) => {
   try {
     const { visitorId } = req.params;
 
@@ -201,7 +277,7 @@ app.get("/files/:visitorId", async (req, res) => {
 });
 
 /* ✅ Delete Admin file */
-app.delete("/files/:messageId", async (req, res) => {
+app.delete("/files/:messageId", requireAdmin, async (req, res) => {
   try {
     const { messageId } = req.params;
 
@@ -232,7 +308,7 @@ app.delete("/files/:messageId", async (req, res) => {
    ✅ API: Visitor Uploaded Files (per visitor)
    FIXES: "Files load failed!"
 ========================= */
-app.get("/visitor-files/:visitorId", async (req, res) => {
+app.get("/visitor-files/:visitorId", requireAdmin, async (req, res) => {
   try {
     const { visitorId } = req.params;
 
@@ -250,7 +326,7 @@ app.get("/visitor-files/:visitorId", async (req, res) => {
 });
 
 /* ✅ Delete Visitor file (Admin Only) */
-app.delete("/visitor-files/:messageId", async (req, res) => {
+app.delete("/visitor-files/:messageId", requireAdmin, async (req, res) => {
   try {
     const { messageId } = req.params;
 
@@ -377,12 +453,55 @@ app.post("/upload", upload.single("file"), async (req, res) => {
   }
 });
 
+/* ✅ Administrator upload -> visitor */
+app.post("/admin-upload", requireAdmin, upload.single("file"), async (req, res) => {
+  try {
+    const file = req.file;
+    const visitorId = req.body?.visitorId;
+
+    if (!visitorId) return res.status(400).json({ error: "visitorId missing" });
+    if (!file) return res.status(400).json({ error: "No file uploaded" });
+
+    const safeName =
+      Date.now() + "_" + file.originalname.replace(/[^a-zA-Z0-9._-]/g, "_");
+    const savePath = path.join(__dirname, "uploads", safeName);
+    fs.writeFileSync(savePath, file.buffer);
+
+    const fileUrl = `/uploads/${safeName}`;
+    const saved = await Message.create({
+      visitorId,
+      visitorName: "Admin",
+      from: "admin",
+      text: `📎 File: ${file.originalname}\n${fileUrl}`
+    });
+
+    io.emit("admin-msg", {
+      visitorId,
+      msg: `📎 File: ${file.originalname}\n${fileUrl}`,
+      messageId: saved._id.toString()
+    });
+
+    return res.json({ success: true, fileUrl });
+  } catch (err) {
+    console.error("❌ Admin upload error:", err.message);
+    return res.status(500).json({ error: "Upload failed" });
+  }
+});
+
 
 /* =========================
    Telegram Webhook Reply (optional)
 ========================= */
 app.post("/telegram", async (req, res) => {
   try {
+    const webhookSecret = process.env.TELEGRAM_WEBHOOK_SECRET;
+    if (
+      webhookSecret &&
+      req.headers["x-telegram-bot-api-secret-token"] !== webhookSecret
+    ) {
+      return res.sendStatus(401);
+    }
+
     const msg = req.body?.message?.text || "";
 
     if (msg.startsWith("/reply")) {
@@ -414,6 +533,10 @@ app.post("/telegram", async (req, res) => {
    Socket.IO Logic
 ========================= */
 io.on("connection", (socket) => {
+  socket.isAdmin =
+    Boolean(ADMIN_TOKEN) &&
+    socket.handshake.auth?.token === ADMIN_TOKEN;
+
   const ip =
     socket.handshake.headers["x-forwarded-for"]?.split(",")[0]?.trim() ||
     socket.handshake.headers["x-real-ip"] ||
@@ -510,6 +633,8 @@ io.on("connection", (socket) => {
 
   /* Admin Send */
   socket.on("admin-send", async ({ visitorId, msg }) => {
+    if (!socket.isAdmin) return;
+
     try {
       const textMsg = (msg || "").trim();
       if (!visitorId || !textMsg) return;
@@ -614,6 +739,8 @@ io.on("connection", (socket) => {
   });
 
   socket.on("call-accept", async ({ visitorId }) => {
+    if (!socket.isAdmin) return;
+
     const call = activeCalls.get(visitorId);
     if (!call) return;
 
@@ -627,6 +754,8 @@ io.on("connection", (socket) => {
   });
 
   socket.on("call-reject", async ({ visitorId }) => {
+    if (!socket.isAdmin) return;
+
     const call = activeCalls.get(visitorId);
     if (!call) return;
 
@@ -703,7 +832,7 @@ io.on("connection", (socket) => {
 /* =========================
    Start Server
 ========================= */
-const PORT = 3000;
+const PORT = Number(process.env.PORT || 3000);
 server.listen(PORT, () => {
   console.log(`🚀 Chat server running on port ${PORT}`);
 });

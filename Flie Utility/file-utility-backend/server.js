@@ -24,6 +24,12 @@ admin.initializeApp({
 const bucket = admin.storage().bucket();
 
 // --- ROUTE: Upload PDF and convert to images ---
+/**
+ * Convert an uploaded PDF to PNG images and return Firebase download links.
+ * @param {import("express").Request} req
+ * @param {import("express").Response} res
+ * @returns {Promise<void>}
+ */
 app.post("/convert/pdf-to-image", upload.single("file"), async (req, res) => {
   const pdfPath = req.file.path;
   const outputDir = "converted";
@@ -89,6 +95,12 @@ app.post("/convert/pdf-to-image", upload.single("file"), async (req, res) => {
 });
 
 // --- DEFAULT ROUTE ---
+/**
+ * Report that the file utility service is running.
+ * @param {import("express").Request} req
+ * @param {import("express").Response} res
+ * @returns {void}
+ */
 app.get("/", (req, res) => {
   res.send("🚀 File Utility Backend Running Successfully!");
 });

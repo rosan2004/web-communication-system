@@ -35,7 +35,16 @@
   <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
 
   <script>
-    const socket = io("");
+    const ADMIN_TOKEN = sessionStorage.getItem("adminToken") ||
+      window.prompt("Enter the administrator token:");
+
+    if (ADMIN_TOKEN) {
+      sessionStorage.setItem("adminToken", ADMIN_TOKEN);
+    }
+
+    const socket = io("", {
+      auth: { token: ADMIN_TOKEN || "" }
+    });
 
     const statusEl = document.getElementById("status");
     const callerEl = document.getElementById("caller");

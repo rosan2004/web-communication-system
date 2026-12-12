@@ -18,6 +18,14 @@ const musicBtn = document.getElementById("music-btn");
 const music = document.getElementById("bg-music");
 
 // Fade-in Music
+/**
+ * Gradually raise an audio element's volume from zero.
+ * @param {HTMLAudioElement} audio
+ * @param {number} targetVolume
+ * @param {number} step
+ * @param {number} interval
+ * @returns {void}
+ */
 function fadeInMusic(audio, targetVolume = 0.5, step = 0.05, interval = 200) {
   audio.volume = 0;
   audio.play().then(() => {

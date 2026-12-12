@@ -1,16 +1,21 @@
 {
   "name": "rosan-chat-backend",
   "version": "1.0.0",
+  "description": "Real-time chat, file sharing, and WebRTC signaling backend",
   "type": "module",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "test": "node --check server.js && node --check models/Message.js && node --check models/CallLog.js"
   },
   "dependencies": {
+    "cors": "^2.8.6",
     "dotenv": "^16.4.5",
     "express": "^4.19.2",
+    "express-rate-limit": "^8.7.6",
     "form-data": "^4.0.0",
-    "mongoose": "^8.21.0",
+    "helmet": "^9.0.0",
+    "mongoose": "^9.13.4",
     "multer": "^1.4.5-lts.1",
     "node-fetch": "^3.3.2",
     "socket.io": "^4.7.5"

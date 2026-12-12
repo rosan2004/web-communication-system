@@ -106,7 +106,24 @@
 <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
 
 <script>
-  const socket = io("");
+  const ADMIN_TOKEN = sessionStorage.getItem("adminToken") ||
+    window.prompt("Enter the administrator token:");
+
+  if (ADMIN_TOKEN) {
+    sessionStorage.setItem("adminToken", ADMIN_TOKEN);
+  }
+
+  function authFetch(url, options = {}) {
+    const headers = new Headers(options.headers || {});
+    if (ADMIN_TOKEN) {
+      headers.set("Authorization", `Bearer ${ADMIN_TOKEN}`);
+    }
+    return fetch(url, { ...options, headers });
+  }
+
+  const socket = io("", {
+    auth: { token: ADMIN_TOKEN || "" }
+  });
 
   /* DOM */
   const visitorList = document.getElementById("visitorList");
@@ -365,7 +382,7 @@
     formData.append("visitorId", selectedVisitorId);
 
     try {
-      const res = await fetch("/admin-upload", { method: "POST", body: formData });
+      const res = await authFetch("/admin-upload", { method: "POST", body: formData });
       const data = await res.json();
 
       if (!data.success) {
@@ -449,7 +466,7 @@
       globalFilesBox.style.display = "block";
       globalFilesList.innerHTML = `<div class="callRow">Loading...</div>`;
 
-      const res = await fetch("/admin/uploads");
+      const res = await authFetch("/admin/uploads");
       const files = await res.json();
 
       globalFilesList.innerHTML = "";
@@ -494,7 +511,7 @@
     if (!ok) return;
 
     try {
-      const res = await fetch(`/admin/uploads/${encodeURIComponent(filename)}`, { method: "DELETE" });
+      const res = await authFetch(`/admin/uploads/${encodeURIComponent(filename)}`, { method: "DELETE" });
       const data = await res.json();
 
       if (data.success) {
@@ -522,7 +539,7 @@
       adminFilesBox.style.display = "block";
       adminFilesList.innerHTML = `<div class="callRow">Loading...</div>`;
 
-      const res = await fetch(`/files/${selectedVisitorId}`);
+      const res = await authFetch(`/files/${selectedVisitorId}`);
       const list = await res.json();
 
       adminFilesList.innerHTML = "";
@@ -566,7 +583,7 @@
     if (!ok) return;
 
     try {
-      const res = await fetch(`/files/${messageId}`, { method: "DELETE" });
+      const res = await authFetch(`/files/${messageId}`, { method: "DELETE" });
       const data = await res.json();
 
       if (data.success) {
@@ -595,7 +612,7 @@
       visitorFilesBox.style.display = "block";
       visitorFilesList.innerHTML = `<div class="callRow">Loading...</div>`;
 
-      const res = await fetch(`/visitor-files/${selectedVisitorId}`);
+      const res = await authFetch(`/visitor-files/${selectedVisitorId}`);
       const list = await res.json();
 
       visitorFilesList.innerHTML = "";
@@ -639,7 +656,7 @@
     if (!ok) return;
 
     try {
-      const res = await fetch(`/visitor-files/${messageId}`, { method: "DELETE" });
+      const res = await authFetch(`/visitor-files/${messageId}`, { method: "DELETE" });
       const data = await res.json();
 
       if (data.success) {
